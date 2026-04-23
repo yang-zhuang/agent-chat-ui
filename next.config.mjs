@@ -1,5 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // 核心配置：添加这一行，让 Next.js 知道自己运行在子路径下
+  basePath: '/web/agent-chat-ui',
+  // 同时也建议加上这个，强制静态资源路径加上前缀
+  assetPrefix: '/web/agent-chat-ui',
+  
   experimental: {
     serverActions: {
       bodySizeLimit: "10mb",
