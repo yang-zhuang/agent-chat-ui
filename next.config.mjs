@@ -4,6 +4,8 @@ const nextConfig = {
   basePath: '/web/agent-chat-ui',
   // 同时也建议加上这个，强制静态资源路径加上前缀
   assetPrefix: '/web/agent-chat-ui',
+  // 强制末尾带斜杠，避免 Next.js 自动重定向导致端口丢失
+  trailingSlash: true, 
   
   experimental: {
     serverActions: {
