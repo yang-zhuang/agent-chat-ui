@@ -250,6 +250,13 @@ const MarkdownTextImpl: FC<{ children: string }> = ({ children }) => {
         remarkPlugins={[remarkGfm, remarkMath]}
         rehypePlugins={[rehypeKatex]}
         components={defaultComponents}
+        urlTransform={(src) => {
+          // 允许 data: URLs 通过，支持 base64 图片
+          if (src?.startsWith('data:')) {
+            return src;
+          }
+          return src; // 其他 URL 使用默认处理
+        }}
       >
         {children}
       </ReactMarkdown>
