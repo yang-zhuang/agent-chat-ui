@@ -24,7 +24,10 @@ export const MultimodalPreview: React.FC<MultimodalPreviewProps> = ({
     typeof block.mimeType === "string" &&
     block.mimeType.startsWith("image/")
   ) {
-    const url = `data:${block.mimeType};base64,${block.data}`;
+    const url =
+      "url" in block && typeof block.url === "string"
+        ? block.url
+        : `data:${block.mimeType};base64,${block.data}`;
     let imgClass: string = "rounded-md object-cover h-16 w-16 text-lg";
     if (size === "sm") imgClass = "rounded-md object-cover h-10 w-10 text-base";
     if (size === "lg") imgClass = "rounded-md object-cover h-24 w-24 text-xl";

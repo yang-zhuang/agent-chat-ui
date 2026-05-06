@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from "uuid";
-import { ReactNode, useEffect, useRef } from "react";
+import { ReactNode, useEffect, useRef, useCallback } from "react";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { useStreamContext } from "@/providers/Stream";
@@ -125,6 +125,13 @@ export function Thread() {
     parseAsBoolean.withDefault(false),
   );
   const [input, setInput] = useState("");
+  const stream = useStreamContext();
+  const pendingThreadIdRef = useRef<string | null>(null);
+  const getOrCreateThreadId = useCallback(() => {
+    if (threadId) return threadId;
+    pendingThreadIdRef.current ??= uuidv4();
+    return pendingThreadIdRef.current;
+  }, [threadId]);
   const {
     contentBlocks,
     setContentBlocks,
@@ -134,13 +141,18 @@ export function Thread() {
     resetBlocks: _resetBlocks,
     dragOver,
     handlePaste,
-  } = useFileUpload();
+  } = useFileUpload({ getThreadId: getOrCreateThreadId });
   const [firstTokenReceived, setFirstTokenReceived] = useState(false);
   const isLargeScreen = useMediaQuery("(min-width: 1024px)");
 
-  const stream = useStreamContext();
   const messages = stream.messages;
   const isLoading = stream.isLoading;
+
+  useEffect(() => {
+    if (threadId) {
+      pendingThreadIdRef.current = null;
+    }
+  }, [threadId]);
 
   const lastError = useRef<string | undefined>(undefined);
 
@@ -200,6 +212,8 @@ export function Thread() {
       return;
     setFirstTokenReceived(false);
 
+    const currentThreadId = getOrCreateThreadId();
+
     const newHumanMessage: Message = {
       id: uuidv4(),
       type: "human",
@@ -212,11 +226,14 @@ export function Thread() {
     const toolMessages = ensureToolCallsHaveResponses(stream.messages);
 
     const context =
-      Object.keys(artifactContext).length > 0 ? artifactContext : undefined;
+      Object.keys(artifactContext).length > 0
+        ? { ...artifactContext, thread_id: currentThreadId }
+        : { thread_id: currentThreadId };
 
     stream.submit(
       { messages: [...toolMessages, newHumanMessage], context },
       {
+        threadId: currentThreadId,
         streamMode: ["values"],
         streamSubgraphs: true,
         streamResumable: true,

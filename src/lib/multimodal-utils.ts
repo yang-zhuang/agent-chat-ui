@@ -1,18 +1,52 @@
 import { ContentBlock } from "@langchain/core/messages";
 import { toast } from "sonner";
 
+const supportedImageTypes = [
+  "image/jpeg",
+  "image/png",
+  "image/gif",
+  "image/webp",
+];
+const supportedFileTypes = [...supportedImageTypes, "application/pdf"];
+
+interface UploadResponse {
+  url: string;
+  objectName: string;
+  bucket: string;
+  mimeType: string;
+  name: string;
+  size: number;
+}
+
+async function uploadFile(
+  file: File,
+  threadId?: string | null,
+): Promise<UploadResponse> {
+  const formData = new FormData();
+  formData.append("file", file);
+  if (threadId) {
+    formData.append("threadId", threadId);
+  }
+
+  const response = await fetch("./api/upload", {
+    method: "POST",
+    body: formData,
+  });
+
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(result.error || "Failed to upload file");
+  }
+
+  return result as UploadResponse;
+}
+
 // Returns a Promise of a typed multimodal block for images or PDFs
 export async function fileToContentBlock(
   file: File,
+  threadId?: string | null,
 ): Promise<ContentBlock.Multimodal.Data> {
-  const supportedImageTypes = [
-    "image/jpeg",
-    "image/png",
-    "image/gif",
-    "image/webp",
-  ];
-  const supportedFileTypes = [...supportedImageTypes, "application/pdf"];
-
   if (!supportedFileTypes.includes(file.type)) {
     toast.error(
       `Unsupported file type: ${file.type}. Supported types are: ${supportedFileTypes.join(", ")}`,
@@ -20,41 +54,44 @@ export async function fileToContentBlock(
     return Promise.reject(new Error(`Unsupported file type: ${file.type}`));
   }
 
-  const data = await fileToBase64(file);
+  let uploadedFile: UploadResponse;
+  try {
+    uploadedFile = await uploadFile(file, threadId);
+  } catch (error) {
+    const message =
+      error instanceof Error ? error.message : "Failed to upload file";
+    toast.error(message);
+    throw error;
+  }
 
   if (supportedImageTypes.includes(file.type)) {
     return {
       type: "image",
       mimeType: file.type,
-      data,
-      metadata: { name: file.name },
+      url: uploadedFile.url,
+      metadata: {
+        name: file.name,
+        objectName: uploadedFile.objectName,
+        bucket: uploadedFile.bucket,
+        size: uploadedFile.size,
+      },
     };
   }
 
-  // PDF
   return {
     type: "file",
     mimeType: "application/pdf",
-    data,
-    metadata: { filename: file.name },
+    url: uploadedFile.url,
+    metadata: {
+      filename: file.name,
+      objectName: uploadedFile.objectName,
+      bucket: uploadedFile.bucket,
+      size: uploadedFile.size,
+    },
   };
 }
 
-// Helper to convert File to base64 string
-export async function fileToBase64(file: File): Promise<string> {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      const result = reader.result as string;
-      // Remove the data:...;base64, prefix
-      resolve(result.split(",")[1]);
-    };
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-// Type guard for Base64ContentBlock
+// Type guard for multimodal file/image content blocks
 export function isBase64ContentBlock(
   block: unknown,
 ): block is ContentBlock.Multimodal.Data {
@@ -66,7 +103,8 @@ export function isBase64ContentBlock(
     "mimeType" in block &&
     typeof (block as { mimeType?: unknown }).mimeType === "string" &&
     ((block as { mimeType: string }).mimeType.startsWith("image/") ||
-      (block as { mimeType: string }).mimeType === "application/pdf")
+      (block as { mimeType: string }).mimeType === "application/pdf") &&
+    ("data" in block || "url" in block)
   ) {
     return true;
   }
@@ -75,7 +113,8 @@ export function isBase64ContentBlock(
     (block as { type: unknown }).type === "image" &&
     "mimeType" in block &&
     typeof (block as { mimeType?: unknown }).mimeType === "string" &&
-    (block as { mimeType: string }).mimeType.startsWith("image/")
+    (block as { mimeType: string }).mimeType.startsWith("image/") &&
+    ("data" in block || "url" in block)
   ) {
     return true;
   }

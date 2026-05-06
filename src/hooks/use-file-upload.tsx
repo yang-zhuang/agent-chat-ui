@@ -13,10 +13,12 @@ export const SUPPORTED_FILE_TYPES = [
 
 interface UseFileUploadOptions {
   initialBlocks?: ContentBlock.Multimodal.Data[];
+  getThreadId?: () => string | null | undefined | Promise<string | null | undefined>;
 }
 
 export function useFileUpload({
   initialBlocks = [],
+  getThreadId,
 }: UseFileUploadOptions = {}) {
   const [contentBlocks, setContentBlocks] =
     useState<ContentBlock.Multimodal.Data[]>(initialBlocks);
@@ -72,8 +74,11 @@ export function useFileUpload({
       );
     }
 
+    const threadId = await getThreadId?.();
     const newBlocks = uniqueFiles.length
-      ? await Promise.all(uniqueFiles.map(fileToContentBlock))
+      ? await Promise.all(
+          uniqueFiles.map((file) => fileToContentBlock(file, threadId)),
+        )
       : [];
     setContentBlocks((prev) => [...prev, ...newBlocks]);
     e.target.value = "";
@@ -132,8 +137,11 @@ export function useFileUpload({
         );
       }
 
+      const threadId = await getThreadId?.();
       const newBlocks = uniqueFiles.length
-        ? await Promise.all(uniqueFiles.map(fileToContentBlock))
+        ? await Promise.all(
+            uniqueFiles.map((file) => fileToContentBlock(file, threadId)),
+          )
         : [];
       setContentBlocks((prev) => [...prev, ...newBlocks]);
     };
@@ -185,7 +193,7 @@ export function useFileUpload({
       window.removeEventListener("dragover", handleWindowDragOver);
       dragCounter.current = 0;
     };
-  }, [contentBlocks]);
+  }, [contentBlocks, getThreadId]);
 
   const removeBlock = (idx: number) => {
     setContentBlocks((prev) => prev.filter((_, i) => i !== idx));
@@ -252,7 +260,10 @@ export function useFileUpload({
       );
     }
     if (uniqueFiles.length > 0) {
-      const newBlocks = await Promise.all(uniqueFiles.map(fileToContentBlock));
+      const threadId = await getThreadId?.();
+      const newBlocks = await Promise.all(
+        uniqueFiles.map((file) => fileToContentBlock(file, threadId)),
+      );
       setContentBlocks((prev) => [...prev, ...newBlocks]);
     }
   };
