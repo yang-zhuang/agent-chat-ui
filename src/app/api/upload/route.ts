@@ -1,16 +1,14 @@
 import { createHash, createHmac, randomUUID } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 
-const endpoint = "https://minio-oss.server.wongy.cn:23350";
-const accessKey = "yanlian";
-const secretKey = "Yljc123123";
-const bucket = "yljc";
-const objectPrefix = "agent-chat-ui";
-const maxFileSize = 20_971_520;
-const region = "us-east-1";
+const defaultMinioEndpoint = "http://192.168.110.74:9002";
+const defaultMinioAccessKey = "yanlian";
+const defaultMinioSecretKey = "Yljc123123";
+const bucket = process.env.MINIO_BUCKET ?? "report-generate";
+const objectPrefix = process.env.MINIO_OBJECT_PREFIX ?? "agent-chat-ui";
+const maxFileSize = Number(process.env.MINIO_MAX_FILE_SIZE ?? 1_073_741_824);
+const region = process.env.MINIO_REGION ?? "us-east-1";
 const service = "s3";
-
-const endpointUrl = new URL(endpoint);
 
 const extensionByMimeType: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -19,6 +17,25 @@ const extensionByMimeType: Record<string, string> = {
   "image/webp": "webp",
   "application/pdf": "pdf",
 };
+
+function getMinioConfig() {
+  const endpoint = (process.env.MINIO_ENDPOINT ?? defaultMinioEndpoint).replace(
+    /\/$/,
+    "",
+  );
+  const publicEndpoint = (process.env.MINIO_PUBLIC_ENDPOINT ?? endpoint).replace(
+    /\/$/,
+    "",
+  );
+
+  return {
+    endpoint,
+    publicEndpoint,
+    accessKey: process.env.MINIO_ACCESS_KEY ?? defaultMinioAccessKey,
+    secretKey: process.env.MINIO_SECRET_KEY ?? defaultMinioSecretKey,
+    endpointUrl: new URL(endpoint),
+  };
+}
 
 function sanitizeFileName(name: string) {
   return name.replace(/[^a-zA-Z0-9._-]/g, "_");
@@ -61,17 +78,27 @@ function createAwsDate(date: Date) {
   return date.toISOString().replace(/[:-]|\.\d{3}/g, "");
 }
 
+function createSigningKey(dateStamp: string, secretKey: string) {
+  const dateKey = hmac(`AWS4${secretKey}`, dateStamp);
+  const regionKey = hmac(dateKey, region);
+  const serviceKey = hmac(regionKey, service);
+  return hmac(serviceKey, "aws4_request");
+}
+
 function createSignatureHeaders(params: {
   method: string;
   objectName: string;
   contentType: string;
   payload: Buffer;
+  endpointUrl: URL;
+  accessKey: string;
+  secretKey: string;
 }) {
   const now = new Date();
   const amzDate = createAwsDate(now);
   const dateStamp = amzDate.slice(0, 8);
   const payloadHash = hashHex(params.payload);
-  const host = endpointUrl.host;
+  const host = params.endpointUrl.host;
   const canonicalUri = `/${bucket}/${encodePath(params.objectName)}`;
   const canonicalHeaders = [
     `content-type:${params.contentType}`,
@@ -95,26 +122,20 @@ function createSignatureHeaders(params: {
     credentialScope,
     hashHex(canonicalRequest),
   ].join("\n");
-  const signingKey = createSigningKey(dateStamp);
+  const signingKey = createSigningKey(dateStamp, params.secretKey);
   const signature = hmacHex(signingKey, stringToSign);
 
   return {
     "Content-Type": params.contentType,
     "X-Amz-Content-Sha256": payloadHash,
     "X-Amz-Date": amzDate,
-    Authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
+    Authorization: `AWS4-HMAC-SHA256 Credential=${params.accessKey}/${credentialScope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
   };
-}
-
-function createSigningKey(dateStamp: string) {
-  const dateKey = hmac(`AWS4${secretKey}`, dateStamp);
-  const regionKey = hmac(dateKey, region);
-  const serviceKey = hmac(regionKey, service);
-  return hmac(serviceKey, "aws4_request");
 }
 
 export async function POST(request: NextRequest) {
   try {
+    const minioConfig = getMinioConfig();
     const formData = await request.formData();
     const file = formData.get("file");
     const threadId = formData.get("threadId");
@@ -141,8 +162,10 @@ export async function POST(request: NextRequest) {
       file,
       typeof threadId === "string" ? threadId : undefined,
     );
+    const encodedObjectName = encodePath(objectName);
     const buffer = Buffer.from(await file.arrayBuffer());
-    const uploadUrl = `${endpoint}/${bucket}/${encodePath(objectName)}`;
+    const uploadUrl = `${minioConfig.endpoint}/${bucket}/${encodedObjectName}`;
+    const publicUrl = `${minioConfig.publicEndpoint}/${bucket}/${encodedObjectName}`;
     const uploadResponse = await fetch(uploadUrl, {
       method: "PUT",
       headers: createSignatureHeaders({
@@ -150,6 +173,9 @@ export async function POST(request: NextRequest) {
         objectName,
         contentType: file.type,
         payload: buffer,
+        endpointUrl: minioConfig.endpointUrl,
+        accessKey: minioConfig.accessKey,
+        secretKey: minioConfig.secretKey,
       }),
       body: buffer,
     });
@@ -164,7 +190,7 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({
-      url: uploadUrl,
+      url: publicUrl,
       objectName,
       bucket,
       mimeType: file.type,
