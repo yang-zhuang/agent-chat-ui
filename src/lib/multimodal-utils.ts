@@ -18,6 +18,10 @@ interface UploadResponse {
   size: number;
 }
 
+type ContentBlockWithName = ContentBlock.Multimodal.Data & {
+  name: string;
+};
+
 async function uploadFile(
   file: File,
   threadId?: string | null,
@@ -46,7 +50,7 @@ async function uploadFile(
 export async function fileToContentBlock(
   file: File,
   threadId?: string | null,
-): Promise<ContentBlock.Multimodal.Data> {
+): Promise<ContentBlockWithName> {
   if (!supportedFileTypes.includes(file.type)) {
     toast.error(
       `Unsupported file type: ${file.type}. Supported types are: ${supportedFileTypes.join(", ")}`,
@@ -69,6 +73,7 @@ export async function fileToContentBlock(
       type: "image",
       mimeType: file.type,
       url: uploadedFile.url,
+      name: uploadedFile.name || file.name,
       metadata: {
         name: file.name,
         objectName: uploadedFile.objectName,
@@ -82,6 +87,7 @@ export async function fileToContentBlock(
     type: "file",
     mimeType: "application/pdf",
     url: uploadedFile.url,
+    name: uploadedFile.name || file.name,
     metadata: {
       filename: file.name,
       objectName: uploadedFile.objectName,
